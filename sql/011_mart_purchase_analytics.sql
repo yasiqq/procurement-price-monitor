@@ -1,8 +1,22 @@
 create or replace view mart.purchase_analytics as (
     with purchase_prices as (
         -- цены за единицу сырья в рублях
-        select p.id as purchase_id, p.purchase_date, s.name as supplier_name, c.name as commodity_name, p.quantity, p.unit_price, market_quote.trade_date AS market_date, market_quote.price AS market_price, currency_rate.rate_date AS exchange_rate_date, currency_rate.rate_rub AS exchange_rate,
-            p.currency AS purchase_currency, c.currency AS market_currency, c.unit AS commodity_unit, p.transport_cost, p.insurance_cost,
+        select
+            p.id as purchase_id,
+            p.purchase_date,
+            s.name as supplier_name,
+            c.name as commodity_name,
+            p.quantity,
+            p.unit_price,
+            market_quote.trade_date as market_date,
+            market_quote.price as market_price,
+            currency_rate.rate_date as exchange_rate_date,
+            currency_rate.rate_rub as exchange_rate,
+            p.currency as purchase_currency,
+            c.currency as market_currency,
+            c.unit as commodity_unit,
+            p.transport_cost,
+            p.insurance_cost,
 
             case
                 when p.currency = 'RUB' then p.unit_price
@@ -49,12 +63,7 @@ create or replace view mart.purchase_analytics as (
                 *,
                 round(quantity * purchase_unit_price_rub, 2) as goods_cost_rub,
                 round(quantity * market_unit_price_rub, 2) as market_cost_rub,
-                round(
-                    quantity * purchase_unit_price_rub
-                    + transport_cost
-                    + insurance_cost,
-                    2
-                ) as total_cost_rub
+                round(quantity * purchase_unit_price_rub + transport_cost + insurance_cost, 2) as total_cost_rub
             from purchase_prices
     )
     select
