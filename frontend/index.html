@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Procurement Price Monitor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#overview" aria-label="Procurement Price Monitor, к обзору">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>Procurement<span class="brand-sub">Price Monitor</span></span>
+    </a>
+    <nav aria-label="Разделы">
+      <a href="#overview" aria-current="location"><span class="nav-icon overview-icon" aria-hidden="true"></span>Обзор</a>
+      <a href="#explore"><span class="nav-icon table-icon" aria-hidden="true"></span>Разбор</a>
+      <a href="#purchases"><span class="nav-icon table-icon" aria-hidden="true"></span>Закупки</a>
+      <a href="#quotes"><span class="nav-icon quotes-icon" aria-hidden="true">⌁</span>Котировки</a>
+    </nav>
+    <div class="sidebar-footer"><span aria-hidden="true"></span>Локальный мониторинг</div>
+  </aside>
+  <main>
+    <section id="overview" aria-labelledby="overview-title">
+      <header class="page-header">
+        <h1 id="overview-title">Обзор закупок</h1>
+        <p>Отклонения от рыночных цен и расходы по месяцам</p>
+      </header>
+      <div class="dashboard">
+        <article class="card monthly" aria-labelledby="monthly-title">
+          <div class="card-heading">
+            <div><h2 id="monthly-title">Переплаты по месяцам</h2><p>Взвешенное отклонение полной стоимости по всем поставщикам и товарам</p></div>
+          </div>
+          <form id="period-form" class="filters" aria-label="Период помесячной сводки">
+            <label>С месяца<input id="start-month" name="start_month" type="month"></label>
+            <label>По месяц<input id="end-month" name="end_month" type="month"></label>
+            <button type="submit" class="primary">Применить</button>
+            <button type="reset" class="neutral">Сбросить</button>
+          </form>
+          <div id="monthly-status" class="status" role="status">Загрузка…</div>
+          <div id="monthly-content" hidden>
+            <div class="metrics">
+              <div><span>Расходы за период</span><strong id="monthly-spend">—</strong></div>
+              <div><span>Закупок за период</span><strong id="monthly-count">—</strong></div>
+              <div><span>Отклонение за последний месяц</span><strong id="monthly-latest">—</strong></div>
+            </div>
+            <div class="chart monthly-chart" hidden>
+              <canvas id="monthly-chart" tabindex="0" aria-label="Помесячное отклонение. Используйте стрелки для просмотра значений."></canvas>
+              <div class="chart-tooltip" role="status" hidden></div>
+            </div>
+            <button type="button" class="neutral drill-period" id="drill-period">Разобрать выбранный период</button>
+            <details>
+              <summary>Помесячные данные</summary>
+              <div class="table-wrap">
+                <table aria-label="Помесячные данные"><thead><tr><th>Месяц</th><th class="numeric">Закупок</th><th class="numeric">Расходы</th><th class="numeric">Отклонение<br>без доп. расходов</th><th class="numeric">Итоговое<br>отклонение</th><th>Детализация</th></tr></thead><tbody id="monthly-rows"></tbody></table>
+              </div>
+            </details>
+          </div>
+        </article>
+        <article class="card suppliers" aria-labelledby="supplier-title">
+          <div class="card-heading">
+            <div><h2 id="supplier-title">По поставщикам</h2><p>Взвешенное отклонение за всё время</p></div>
+          </div>
+          <div id="suppliers-status" class="status" role="status">Загрузка…</div>
+          <ul id="supplier-list" class="supplier-list" hidden></ul>
+        </article>
+      </div>
+    </section>
+    <section class="card section-card" id="explore" aria-labelledby="explore-title">
+      <div class="card-heading"><div><h2 id="explore-title" tabindex="-1">Закупки по месяцам и поставщикам</h2><p>Суммы закупок и отклонения от рынка. Внутри месяца поставщики упорядочены по итоговому отклонению в рублях.</p></div></div>
+      <form class="filters" id="explore-form" aria-label="Фильтры детализации">
+        <label>С месяца<input name="start_month" type="month"></label>
+        <label>По месяц<input name="end_month" type="month"></label>
+        <label>Товар<select id="explore-commodity" name="commodity_name" disabled><option value="">Все товары</option></select></label>
+        <label>Поставщик<select id="explore-supplier" name="supplier_name" disabled><option value="">Все поставщики</option></select></label>
+        <button type="submit" class="primary">Показать</button>
+      </form>
+      <div class="status" id="explore-status" role="status">Выберите период или откройте детализацию из помесячной сводки.</div>
+      <div id="explore-results" hidden>
+        <div id="explore-trend" class="explore-trend" hidden>
+          <label>Показатель на графике
+            <select id="explore-metric">
+              <option value="weighted_total_deviation_pct">Полная стоимость, %</option>
+              <option value="weighted_price_deviation_pct">Без доп. расходов, %</option>
+              <option value="sum_total_deviation_rub">Полная стоимость, ₽</option>
+              <option value="sum_price_deviation_rub">Без доп. расходов, ₽</option>
+            </select>
+          </label>
+          <div class="chart monthly-chart">
+            <canvas id="explore-chart" tabindex="0" aria-label="Отклонение поставщика по месяцам. Используйте стрелки для просмотра значений."></canvas>
+            <div class="chart-tooltip" role="status" hidden></div>
+          </div>
+        </div>
+        <div class="table-wrap explore-table" tabindex="0" role="region" aria-label="Детализация по поставщикам">
+          <table aria-label="Разбивка закупок по месяцам и поставщикам">
+            <thead><tr><th aria-sort="descending">Месяц ↓</th><th>Поставщик</th><th class="numeric">Закупок</th><th class="numeric">Полная<br>стоимость</th><th class="numeric">Рыночная<br>стоимость</th><th class="numeric">Доставка<br>и страхование</th><th class="numeric">Отклонение<br>без доп. расходов</th><th class="numeric">Итоговое<br>отклонение</th><th>Записи</th></tr></thead>
+            <tbody id="explore-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    <section class="card section-card" id="purchases" aria-labelledby="purchases-title">
+      <div class="card-heading"><div><h2 id="purchases-title" tabindex="-1">Закупки</h2><p>От новых к старым. Итоговое отклонение включает доставку и страхование.</p></div></div>
+      <form class="filters purchase-filters" id="purchase-form" aria-label="Фильтры закупок">
+        <label>Товар<select id="purchase-commodity" name="commodity_name" disabled><option value="">Все товары</option></select></label>
+        <label>Поставщик<select id="purchase-supplier" name="supplier_name" disabled><option value="">Все поставщики</option></select></label>
+        <label>Мин. итоговое отклонение, %<input id="purchase-min" name="min_deviation_pct" type="number" step="any" placeholder="Например, 10"></label>
+        <label>Дата с<input id="purchase-from" name="date_from" type="date"></label>
+        <label>Дата по<input id="purchase-to" name="date_to" type="date"></label>
+        <button type="submit" class="primary">Применить</button>
+        <button type="reset" class="neutral">Сбросить</button>
+      </form>
+      <div id="purchase-options-status" class="status" role="status" hidden></div>
+      <div id="purchases-status" class="status" role="status">Загрузка…</div>
+      <div id="purchase-results" class="table-wrap" tabindex="0" role="region" aria-label="Таблица закупок" hidden>
+        <table aria-label="Список закупок"><thead><tr><th aria-sort="descending">Дата ↓<br>№ закупки</th><th>Товар<br>и количество</th><th>Поставщик</th><th class="numeric">Цена поставщика<br>за единицу</th><th class="numeric">Рыночная цена<br>за единицу</th><th class="numeric">Доставка<br>и страхование</th><th class="numeric">Полная<br>стоимость</th><th class="numeric">Отклонение<br>без доп. расходов</th><th class="numeric">Итоговое<br>отклонение</th></tr></thead><tbody id="purchase-rows"></tbody></table>
+      </div>
+      <div class="pagination">
+        <label>На странице <select id="page-size"><option>10</option><option selected>20</option><option>50</option></select></label>
+        <span id="page-indicator" aria-live="polite"></span>
+        <div class="pagination-actions">
+          <button type="button" class="neutral" id="previous-page" disabled>‹ Назад</button>
+          <button type="button" class="neutral" id="next-page" disabled>Далее ›</button>
+        </div>
+      </div>
+    </section>
+    <section class="card section-card" id="quotes" aria-labelledby="quotes-title">
+      <div class="card-heading quotes-heading">
+        <div><h2 id="quotes-title">Рыночные котировки</h2><p>История рыночных цен по выбранному товару</p></div>
+        <label>Товар<select id="quote-commodity" disabled><option value="">Загрузка…</option></select></label>
+      </div>
+      <div id="quote-period" hidden>
+        <form class="filters" id="quote-period-form" aria-label="Период котировок">
+          <label>Дата с<input id="quote-from" name="date_from" type="date"></label>
+          <label>Дата по<input id="quote-to" name="date_to" type="date"></label>
+          <button type="submit" class="primary">Показать</button>
+          <button type="reset" class="neutral">Весь доступный период</button>
+        </form>
+      </div>
+      <div id="quotes-status" class="status" role="status">Загрузка…</div>
+      <div id="quotes-content" hidden>
+        <p class="table-note" id="quote-range"></p>
+        <div class="quote-summary"><strong id="quote-last"></strong><span id="quote-meta"></span></div>
+        <div class="chart quote-chart">
+          <canvas id="quote-chart" tabindex="0" aria-label="График котировок. Используйте стрелки для просмотра значений."></canvas>
+          <div class="chart-tooltip" role="status" hidden></div>
+        </div>
+        <details>
+          <summary>История котировок</summary>
+          <div class="table-wrap quote-table" tabindex="0" role="region" aria-label="Таблица котировок"><table aria-label="История котировок"><thead><tr><th>Дата</th><th class="numeric" id="quote-price-heading">Цена</th></tr></thead><tbody id="quote-rows"></tbody></table></div>
+        </details>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
