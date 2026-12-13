@@ -16,6 +16,7 @@
     </a>
     <nav aria-label="Разделы">
       <a href="#overview" aria-current="location"><span class="nav-icon overview-icon" aria-hidden="true"></span>Обзор</a>
+      <a href="#compare"><span class="nav-icon table-icon" aria-hidden="true"></span>Сравнение</a>
       <a href="#explore"><span class="nav-icon table-icon" aria-hidden="true"></span>Разбор</a>
       <a href="#purchases"><span class="nav-icon table-icon" aria-hidden="true"></span>Закупки</a>
       <a href="#quotes"><span class="nav-icon quotes-icon" aria-hidden="true">⌁</span>Котировки</a>
@@ -44,13 +45,13 @@
             <div class="metrics">
               <div><span>Расходы за период</span><strong id="monthly-spend">—</strong></div>
               <div><span>Закупок за период</span><strong id="monthly-count">—</strong></div>
-              <div><span>Отклонение за последний месяц</span><strong id="monthly-latest">—</strong></div>
+              <div><span>Среднее отклонение за период</span><strong id="monthly-average" title="Сумма отклонений полной стоимости, делённая на сумму рыночной стоимости, в процентах">—</strong></div>
             </div>
             <div class="chart monthly-chart" hidden>
               <canvas id="monthly-chart" tabindex="0" aria-label="Помесячное отклонение. Используйте стрелки для просмотра значений."></canvas>
               <div class="chart-tooltip" role="status" hidden></div>
             </div>
-            <button type="button" class="neutral drill-period" id="drill-period">Разобрать выбранный период</button>
+            <button type="button" class="neutral drill-period" id="drill-period" disabled>Разобрать выбранный период</button>
             <details>
               <summary>Помесячные данные</summary>
               <div class="table-wrap">
@@ -61,11 +62,49 @@
         </article>
         <article class="card suppliers" aria-labelledby="supplier-title">
           <div class="card-heading">
-            <div><h2 id="supplier-title">По поставщикам</h2><p>Взвешенное отклонение за всё время</p></div>
+            <div><h2 id="supplier-title">По поставщикам</h2><p id="supplier-period">Взвешенное отклонение за всё время</p></div>
           </div>
           <div id="suppliers-status" class="status" role="status">Загрузка…</div>
           <ul id="supplier-list" class="supplier-list" hidden></ul>
         </article>
+      </div>
+    </section>
+    <section class="card section-card" id="compare" aria-labelledby="compare-title">
+      <div class="card-heading"><div>
+        <h2 id="compare-title">Сравнение поставщиков</h2>
+        <p>Один товар, общий период и диапазон объёма каждой партии</p>
+      </div></div>
+      <form class="filters" id="compare-form" aria-label="Условия сравнения">
+        <label>Товар<select id="compare-product" required disabled></select></label>
+        <label>Дата с<input type="date" name="date_from"></label>
+        <label>Дата по<input type="date" name="date_to"></label>
+        <label><span id="min-label">Партия от</span><input id="min-batch" type="number" step="any" min="0"></label>
+        <label><span id="max-label">Партия до</span><input id="max-batch" type="number" step="any" min="0"></label>
+        <button type="submit" class="primary" id="compare-submit" disabled>Сравнить</button>
+      </form>
+      <div class="status" id="compare-status" role="status">Загрузка…</div>
+      <div id="compare-results" hidden>
+        <div class="compare-heading">
+          <strong id="compare-caption"></strong>
+          <label>Сначала меньше
+            <select id="compare-sort">
+              <option value="totalRate">Итоговое отклонение, %</option>
+              <option value="goodsRate">Отклонение цены сырья, %</option>
+              <option value="chargesRate">Доставка и страховка, %</option>
+              <option value="total">Полная стоимость за единицу</option>
+              <option value="goods">Цена сырья за единицу</option>
+              <option value="transport">Доставка за единицу</option>
+              <option value="insurance">Страховка за единицу</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Расходы на единицу сырья">
+          <table aria-label="Сравнение поставщиков">
+            <thead><tr><th>Поставщик</th><th class="numeric">Закупок</th><th class="numeric">Общий объём</th><th class="numeric">Рынок<span class="cell-note" data-comparison-unit></span></th><th class="numeric">Сырьё<span class="cell-note" data-comparison-unit></span></th><th class="numeric">Доставка<span class="cell-note" data-comparison-unit></span></th><th class="numeric">Страховка<span class="cell-note" data-comparison-unit></span></th><th class="numeric">Доп. расходы<span class="cell-note" data-comparison-unit></span></th><th class="numeric">Итого<span class="cell-note" data-comparison-unit></span></th></tr></thead>
+            <tbody id="compare-rows"></tbody>
+          </table>
+        </div>
+        <p class="table-note" id="compare-note"></p>
       </div>
     </section>
     <section class="card section-card" id="explore" aria-labelledby="explore-title">

@@ -59,6 +59,13 @@ h2 { font-size: 1.24rem; line-height: 1.3; letter-spacing: -.025em; }
 .card { min-width: 0; background: white; border: 1px solid var(--border); border-radius: 15px; padding: 22px; box-shadow: 0 2px 6px #15233f07; }
 .card-heading { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .section-card { margin-top: 20px; }
+.compare-heading, .compare-heading label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.compare-heading { justify-content: space-between; margin-bottom: 12px; }
+#compare-form input[type="number"] { width: 110px; }
+#compare .table-note { margin: 12px 0 0; }
+#compare td.sorted { background: #edf3ff; font-weight: 650; }
+#compare td.sorted .cell-note { color: inherit; }
+#compare td, #compare th { padding-inline: 8px; }
 .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; margin-bottom: 18px; }
 label { display: grid; gap: 5px; font-size: .8rem; font-weight: 600; color: var(--muted); }
 input, select, button { min-height: 36px; min-width: 0; padding: 6px 10px; border: 1px solid #d5ddec; border-radius: 7px; background: white; }

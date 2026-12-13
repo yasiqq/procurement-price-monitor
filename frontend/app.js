@@ -33,19 +33,26 @@ function showStatus(id, message, retry) {
   }
 }
 
-async function load(id, url, render, retry) {
+async function fetchRows(url, signal) {
+  const response = await fetch(url, { signal });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = response.status === 502 ? result?.detail : '';
+    throw new Error(detail || `Ошибка API (HTTP ${response.status}).`);
+  }
+  if (!Array.isArray(result)) throw new Error('API вернул ответ в неожиданном формате.');
+  return result;
+}
+
+async function load(id, source, render, retry) {
   currentRequests.get(id)?.abort();
   const controller = new AbortController();
   currentRequests.set(id, controller);
   showStatus(id, 'Загрузка…');
   try {
-    const response = await fetch(url, { signal: controller.signal });
-    const result = await response.json().catch(() => null);
-    if (!response.ok) {
-      const detail = response.status === 502 ? result?.detail : '';
-      throw new Error(detail || `Ошибка API (HTTP ${response.status}).`);
-    }
-    if (!Array.isArray(result)) throw new Error('API вернул ответ в неожиданном формате.');
+    const result = await (typeof source === 'function'
+      ? source(controller.signal)
+      : fetchRows(source, controller.signal));
     if (controller.signal.aborted) return;
     showStatus(id, '');
     render(result);
@@ -111,11 +118,17 @@ function loadMonthly() {
     if (!rows.length) return showStatus(status, 'За выбранный период данных нет.');
     const points = [];
     const fragment = document.createDocumentFragment();
+    let market = 0;
+    let deviation = 0;
     let spent = 0;
     let count = 0;
     for (const row of rows) {
       const time = Date.parse(row.purchase_month);
       const value = row.weighted_total_deviation_pct;
+      if (row.market_spent_rub > 0 && Number.isFinite(row.sum_total_deviation_rub)) {
+        market += row.market_spent_rub;
+        deviation += row.sum_total_deviation_rub;
+      }
       spent += row.total_spent_rub;
       count += row.purchase_count;
       points.push({ time, value, label: shortMonth.format(time), description: monthFormat.format(time) + ' · ' + percent(value) });
@@ -129,10 +142,9 @@ function loadMonthly() {
     byId('monthly-spend').textContent = compact.format(spent) + ' ₽';
     byId('monthly-spend').title = rubles(spent);
     byId('monthly-count').textContent = number.format(count);
-    const latest = rows.at(-1);
-    byId('monthly-latest').textContent = percent(latest.weighted_total_deviation_pct);
-    byId('monthly-latest').className = tone(latest.weighted_total_deviation_pct);
-    byId('monthly-latest').title = monthFormat.format(Date.parse(latest.purchase_month));
+    const average = market > 0 ? deviation / market * 100 : null;
+    byId('monthly-average').textContent = percent(average);
+    byId('monthly-average').className = tone(average);
     byId('monthly-rows').replaceChildren(fragment);
     byId('monthly-content').hidden = false;
     const hasChart = points.some((point) => Number.isFinite(point.value));
@@ -149,13 +161,16 @@ function validatePeriod() {
   endMonth.setCustomValidity(invalid ? 'Конечный месяц должен быть не раньше начального.' : '');
 }
 periodForm.addEventListener('input', validatePeriod);
-periodForm.addEventListener('submit', (event) => {
-  event.preventDefault();
+function applyPeriod() {
   period = {
     start_month: startMonth.value ? startMonth.value + '-01' : '',
     end_month: endMonth.value ? endMonth.value + '-01' : '',
   };
   loadMonthly();
+}
+periodForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  applyPeriod();
 });
 periodForm.addEventListener('reset', () => {
   endMonth.setCustomValidity('');
@@ -180,17 +195,31 @@ function filterSource(name, state) {
     } : undefined);
 }
 
+let supplierPeriod = { start_month: '', end_month: '' };
+
 function loadSuppliers() {
   const status = 'suppliers-status';
   const list = byId('supplier-list');
   list.hidden = true;
-  filterSource('поставщики', 'loading');
-  return load(status, '/api/dashboard/supplier-overpayments', (rows) => {
-    filterSource('поставщики', 'ready');
-    const names = [...new Set(rows.map((row) => row.supplier_name))].sort((a, b) => a.localeCompare(b, 'ru'));
-    fillOptions(supplierSelect, 'Все поставщики', names.map((name) => [name, name]));
-    fillOptions(exploreSupplier, 'Все поставщики', names.map((name) => [name, name]));
-    if (!rows.length) return showStatus(status, 'Данных по поставщикам пока нет.');
+  const { start_month, end_month } = supplierPeriod;
+  const from = start_month && shortMonth.format(Date.parse(start_month));
+  const to = end_month && shortMonth.format(Date.parse(end_month));
+  let label = 'за всё время';
+  if (from && to) label = from + ' — ' + to;
+  else if (from) label = 'с ' + from;
+  else if (to) label = 'по ' + to;
+  byId('supplier-period').textContent = 'Взвешенное отклонение · ' + label;
+  const path = '/api/dashboard/supplier-overpayments';
+  const allTime = !from && !to;
+  if (allTime) filterSource('поставщики', 'loading');
+  return load(status, query(path, supplierPeriod), (rows) => {
+    if (allTime) {
+      filterSource('поставщики', 'ready');
+      const names = [...new Set(rows.map((row) => row.supplier_name))].sort((a, b) => a.localeCompare(b, 'ru'));
+      fillOptions(supplierSelect, 'Все поставщики', names.map((name) => [name, name]));
+      fillOptions(exploreSupplier, 'Все поставщики', names.map((name) => [name, name]));
+    }
+    if (!rows.length) return showStatus(status, 'За выбранный период данных по поставщикам нет.');
     rows.sort((a, b) => (b.weighted_total_deviation_pct ?? -Infinity) - (a.weighted_total_deviation_pct ?? -Infinity)
       || a.supplier_name.localeCompare(b.supplier_name, 'ru'));
     const scale = Math.max(1, ...rows.map((row) => Math.abs(row.weighted_total_deviation_pct ?? 0)));
@@ -207,7 +236,7 @@ function loadSuppliers() {
       name.textContent = row.supplier_name;
       name.setAttribute('aria-label', row.supplier_name + ', разбивка по месяцам');
       name.addEventListener('click', () => {
-        openExplore(period.start_month.slice(0, 7), period.end_month.slice(0, 7), row.supplier_name);
+        openExplore(start_month.slice(0, 7), end_month.slice(0, 7), row.supplier_name);
       });
       deviation.textContent = percent(total);
       deviation.className = tone(total);
@@ -280,7 +309,149 @@ function openExplore(from, to, supplier = '') {
   openSection('explore');
 }
 
-byId('drill-period').addEventListener('click', () => openExplore(period.start_month.slice(0, 7), period.end_month.slice(0, 7)));
+byId('drill-period').addEventListener('click', () => {
+  validatePeriod();
+  if (!periodForm.reportValidity()) return;
+  const from = startMonth.value;
+  const to = endMonth.value;
+  if (from !== period.start_month.slice(0, 7) || to !== period.end_month.slice(0, 7)) {
+    applyPeriod();
+  }
+  supplierPeriod = period;
+  loadSuppliers();
+  for (const dates of [purchaseDates, quoteDates, compareDates]) {
+    dates.start.value = period.start_month;
+    dates.end.value = lastDay(to);
+    dates.end.setCustomValidity('');
+  }
+  purchaseForm.requestSubmit();
+  quoteForm.requestSubmit();
+  if (!compareProduct.disabled) compareForm.requestSubmit();
+  openExplore(from, to);
+});
+
+const compareForm = byId('compare-form');
+const compareDates = dateRange(compareForm, 'date_from', 'date_to');
+const compareProduct = byId('compare-product');
+const compareSort = byId('compare-sort');
+const minBatch = byId('min-batch');
+const maxBatch = byId('max-batch');
+let comparison = [];
+
+async function comparisonPurchases(params, signal) {
+  const rows = [];
+  const limit = 100;
+  while (true) {
+    const url = query('/api/purchases', { ...params, limit, offset: rows.length });
+    const batch = await fetchRows(url, signal);
+    rows.push(...batch);
+    if (batch.length < limit) return rows;
+  }
+}
+
+function compareSuppliers(rows, product, minimum, maximum, params) {
+  const unit = unitName(product.unit);
+  const groups = new Map();
+  let excluded = 0;
+  for (const row of rows) {
+    if (row.quantity < minimum || row.quantity > maximum) continue;
+    if (row.commodity_unit !== product.unit || !(row.quantity > 0) || !(row.market_cost_rub > 0)
+        || ![row.goods_cost_rub, row.total_cost_rub, row.transport_cost_rub, row.insurance_cost_rub].every(Number.isFinite)) {
+      excluded++;
+      continue;
+    }
+    const name = row.supplier_name;
+    if (!groups.has(name)) {
+      groups.set(name, { name, count: 0, volume: 0, goods: 0, market: 0, transport: 0, insurance: 0, total: 0 });
+    }
+    const group = groups.get(name);
+    group.count++;
+    group.volume += row.quantity;
+    group.goods += row.goods_cost_rub;
+    group.market += row.market_cost_rub;
+    group.transport += row.transport_cost_rub;
+    group.insurance += row.insurance_cost_rub;
+    group.total += row.total_cost_rub;
+  }
+  if (!groups.size) {
+    showStatus('compare-status', excluded ? 'Нет закупок с полными данными для сравнения.' : 'Подходящих закупок нет.');
+    return;
+  }
+  comparison = [...groups.values()].map((group) => ({
+    name: group.name, count: group.count, volume: quantityFormat.format(group.volume) + ' ' + unit,
+    market: group.market / group.volume,
+    goods: group.goods / group.volume,
+    transport: group.transport / group.volume,
+    insurance: group.insurance / group.volume,
+    charges: (group.transport + group.insurance) / group.volume,
+    total: group.total / group.volume,
+    goodsRate: (group.goods - group.market) / group.market * 100,
+    chargesRate: (group.transport + group.insurance) / group.market * 100,
+    totalRate: (group.total - group.market) / group.market * 100,
+  }));
+  const label = [product.name, '₽ / ' + unit];
+  if (params.date_from) label.push('с ' + dateFormat.format(Date.parse(params.date_from)));
+  if (params.date_to) label.push('по ' + dateFormat.format(Date.parse(params.date_to)));
+  if (!params.date_from && !params.date_to) label.push('за всё время');
+  if (minimum > 0) label.push('от ' + quantityFormat.format(minimum) + ' ' + unit);
+  if (Number.isFinite(maximum)) label.push('до ' + quantityFormat.format(maximum) + ' ' + unit);
+  byId('compare-caption').textContent = label.join(' · ');
+  const costUnit = { ton: '₽ за тонну', gram: '₽ за грамм', kg: '₽ за килограмм' }[product.unit] ?? '₽ / ' + unit;
+  for (const header of document.querySelectorAll('[data-comparison-unit]')) {
+    header.textContent = costUnit;
+  }
+  byId('compare-note').textContent = 'Суммы за единицу рассчитаны по общему объёму. Под ценой сырья и итогом показано отклонение от рынка, под дополнительными расходами — доля доставки и страховки в рыночной стоимости.'
+    + (excluded ? ' Исключено закупок с неполными данными: ' + excluded + '.' : '');
+  renderComparison();
+  byId('compare-results').hidden = false;
+}
+
+function renderComparison() {
+  const metric = compareSort.value;
+  comparison.sort((a, b) => a[metric] - b[metric] || a.name.localeCompare(b.name, 'ru'));
+  const fragment = document.createDocumentFragment();
+  for (const row of comparison) {
+    const costCell = (key) => {
+      const rate = row[key + 'Rate'];
+      const active = metric === key || metric === key + 'Rate';
+      return [rubles(row[key]), 'numeric ' + tone(rate) + (active ? ' sorted' : ''), rate == null ? '' : percent(rate)];
+    };
+    appendRow(fragment, [[row.name], [number.format(row.count), 'numeric'], [row.volume, 'numeric'],
+      costCell('market'), costCell('goods'), costCell('transport'), costCell('insurance'),
+      costCell('charges'), costCell('total')]);
+  }
+  byId('compare-rows').replaceChildren(fragment);
+}
+
+function loadComparison() {
+  const product = commodities.find((item) => String(item.id) === compareProduct.value);
+  if (!product) return;
+  const minimum = minBatch.value === '' ? 0 : minBatch.valueAsNumber;
+  const maximum = maxBatch.value === '' ? Infinity : maxBatch.valueAsNumber;
+  maxBatch.setCustomValidity(minimum > maximum ? 'Верхняя граница меньше нижней.' : '');
+  if (!compareDates.validate()) return;
+  const params = { commodity_name: product.name, date_from: compareDates.start.value, date_to: compareDates.end.value };
+  byId('compare-results').hidden = true;
+  return load('compare-status', (signal) => comparisonPurchases(params, signal),
+    (rows) => compareSuppliers(rows, product, minimum, maximum, params), loadComparison);
+}
+
+compareForm.addEventListener('input', () => maxBatch.setCustomValidity(''));
+compareForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  loadComparison();
+});
+compareSort.addEventListener('change', renderComparison);
+function changeProduct() {
+  const product = commodities.find((item) => String(item.id) === compareProduct.value);
+  if (!product) return showStatus('compare-status', 'Нет товаров для сравнения.');
+  minBatch.value = maxBatch.value = '';
+  maxBatch.setCustomValidity('');
+  byId('min-label').textContent = 'Партия от, ' + unitName(product.unit);
+  byId('max-label').textContent = 'Партия до, ' + unitName(product.unit);
+  loadComparison();
+}
+compareProduct.addEventListener('change', changeProduct);
 
 function renderExplore(rows, commodity, supplier) {
   if (!rows.length) return showStatus('explore-status', 'В этом периоде по выбранным фильтрам закупок нет.');
@@ -367,14 +538,12 @@ function loadPurchases() {
     for (const row of visible) {
       const unit = unitName(row.commodity_unit);
       const perUnit = unit ? ' / ' + unit : '';
-      const supplierPrice = row.unit_price == null ? '—' : price(row.unit_price) + ' ' + row.purchase_currency + perUnit;
-      const convertedPrice = row.purchase_currency !== 'RUB' && row.purchase_unit_price_rub != null
-        ? rubles(row.purchase_unit_price_rub) + perUnit : '';
+      const supplierPrice = row.purchase_unit_price_rub == null ? '—' : rubles(row.purchase_unit_price_rub) + perUnit;
       const marketPrice = row.market_unit_price_rub == null ? '—' : rubles(row.market_unit_price_rub) + perUnit;
       appendRow(fragment, [[dateFormat.format(Date.parse(row.purchase_date)), '', '№ ' + number.format(row.purchase_id)],
         [row.commodity_name, '', row.quantity == null ? '—' : [quantityFormat.format(row.quantity), unit].filter(Boolean).join(' ')],
         [row.supplier_name],
-        [supplierPrice, 'numeric', convertedPrice],
+        [supplierPrice, 'numeric'],
         [marketPrice, 'numeric', row.market_cost_rub == null ? '' : 'Партия ' + rubles(row.market_cost_rub)],
         chargesCell(row.transport_cost_rub, row.insurance_cost_rub),
         [rubles(row.total_cost_rub), 'numeric', row.goods_cost_rub == null ? '' : 'Сырьё ' + rubles(row.goods_cost_rub)],
@@ -472,6 +641,9 @@ function loadCommodities() {
   return load(status, '/api/commodities', (rows) => {
     filterSource('товары', 'ready');
     commodities = rows;
+    compareProduct.replaceChildren(...rows.map((row) => new Option(row.name, row.id)));
+    byId('compare-submit').disabled = compareProduct.disabled = !rows.length;
+    changeProduct();
     fillOptions(purchaseCommodity, 'Все товары', rows.map((row) => [row.name, row.name]));
     fillOptions(exploreCommodity, 'Все товары', rows.map((row) => [row.name, row.name]));
     fillOptions(quotesSelect, rows.length ? 'Выберите товар' : 'Нет товаров', rows.map((row) => [row.name, row.id]));
@@ -481,6 +653,7 @@ function loadCommodities() {
   }, loadCommodities).then(() => {
     if (!currentRequests.has(status) && optionSources.get('товары') === 'loading') {
       quotesSelect.options[0].textContent = 'Товары недоступны';
+      showStatus('compare-status', 'Не удалось загрузить товары.', loadCommodities);
       filterSource('товары', 'error');
     }
   });
@@ -497,7 +670,7 @@ function syncNavigation() {
 window.addEventListener('hashchange', syncNavigation);
 syncNavigation();
 loadMonthly();
-loadSuppliers();
+loadSuppliers().finally(() => { byId('drill-period').disabled = false; });
 loadExplore();
 loadPurchases();
 loadCommodities();
